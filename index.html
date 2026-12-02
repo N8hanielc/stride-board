@@ -301,7 +301,7 @@ function joinSheet() {
     <span class="lbl">Your name</span><input id="jName" class="field" maxlength="24" placeholder="e.g. Nate" autocomplete="given-name" enterkeyhint="go">
     <button class="btn wide" id="jGo">Join ${esc(board.title)}</button>`);
   const go = async () => { try { const out = await act({ op: 'join', name: $('#jName').value }); setMe(out.id); closeSheet(); toast("You're in. Go get it 🏃"); } catch {} };
-  $('#jGo').onclick = go; $('#jName').onkeydown = (e) => e.key === 'Enter' && go();
+  $('#jGo').onclick = go; $('#jName').addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
 }
 
 function logSheet() {
