@@ -22,6 +22,21 @@ const CAS = `local c = redis.call('GET', KEYS[1])
 if (c == false and ARGV[1] == '') or c == ARGV[1] then redis.call('SET', KEYS[1], ARGV[2]) return 1 end
 return 0`;
 
+// Read the JSON body whether Vercel pre-parsed it, handed us a string/Buffer, or left the stream unread.
+async function readBody(req) {
+  let b;
+  try { b = req.body; } catch { b = undefined; }
+  if (b && typeof b === 'object' && !Buffer.isBuffer(b)) return b;
+  if (Buffer.isBuffer(b)) b = b.toString('utf8');
+  if (typeof b !== 'string' || !b) {
+    const chunks = [];
+    try { for await (const c of req) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c)); } catch {}
+    if (chunks.length) b = Buffer.concat(chunks).toString('utf8');
+  }
+  if (!b) return {};
+  try { return JSON.parse(b); } catch { return {}; }
+}
+
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   if (!URL_ || !TOKEN) {
@@ -36,12 +51,15 @@ module.exports = async (req, res) => {
       return res.status(200).json({ board: raw ? JSON.parse(raw) : fresh() });
     }
     if (req.method === 'POST') {
-      const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
+      const body = await readBody(req);
       for (let i = 0; i < 6; i++) {
         const raw = await redis(['GET', key]);
         let out;
         try { out = apply(raw ? JSON.parse(raw) : fresh(), body); }
-        catch (e) { return res.status(400).json({ error: e.message }); }
+        catch (e) {
+          console.log('rejected', JSON.stringify({ error: e.message, op: body.op, keys: Object.keys(body), ct: req.headers['content-type'] }));
+          return res.status(400).json({ error: e.message });
+        }
         const ok = await redis(['EVAL', CAS, '1', key, raw || '', JSON.stringify(out.board)]);
         if (ok === 1) return res.status(200).json(out);
       }
